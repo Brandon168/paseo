@@ -188,6 +188,13 @@ It compares each entry with the pull request's real state and any tracked upstre
 - **Why:** Folding a completed turn hid plugin cards that replaced a tool call (such as MCP App views), even though those cards are the result the user asked for.
 - **Notes:** `isPluginToolView` in `packages/app/src/agent-stream/turn-collapse/model.ts`.
 
+### Antigravity agents reopen in a new session when agy drops the old one
+
+- **Status:** fork-only
+- **Commits:** `0a226f055`
+- **Why:** Antigravity 1.5.20 answers `session/load` with -32002 for a session it no longer knows or calls foreign, which failed the agent on reopen; the plugin SDK's ACP open now starts a fresh session for that error only.
+- **Notes:** `isResourceNotFound` in `packages/plugin/src/server/acp-internal/connection.ts`; applies to every plugin ACP provider. Server-side `providers/acp-agent.ts` (generic ACP providers) still fails on it. Candidate for upstream.
+
 ## Open upstream pull requests
 
 ### Voice: the transcript decides what interrupts a reply
