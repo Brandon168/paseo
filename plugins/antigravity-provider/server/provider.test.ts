@@ -298,6 +298,52 @@ it.each([true, false])(
   },
 );
 
+it("starts a new session when agy 1.5.20 rejects the saved one with -32002", async () => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      if (method === "initialize") send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+      else if (method === "session/load") send({ id, error: { code: -32002, message: "Session not found" } });
+      else if (method === "session/new") send({ id, result: { sessionId: "fresh", modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] } } });
+      else if (id !== undefined) send({ id, result: {} });
+    });
+  `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["session.persistence"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "restore",
+      sessionId: "test",
+      history: "replay",
+      persistence: { version: 1, data: { sessionId: "foreign" } },
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: true },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find((event) => event.type === "session.ready" || event.type === "request.failed"),
+        { timeout: 3_000 },
+      )
+      .toMatchObject({ type: "session.ready" });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "session.opened",
+        persistence: { version: 1, data: { sessionId: "fresh" } },
+      }),
+    );
+  } finally {
+    await connection.close();
+  }
+});
+
 const completedToolCalls = [
   {
     toolCallId: "shell",

@@ -313,6 +313,11 @@ async function listSessions(
   }
 }
 
+/** ACP's "resource not found" (-32002), which agents answer for a session they cannot load. */
+function isResourceNotFound(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === -32002;
+}
+
 function retireSession(state: AcpConnectionState, sessionId: string): void {
   if (state.sessions.delete(sessionId)) {
     state.emit({ type: "session.closed", sessionId });
@@ -618,23 +623,32 @@ class AcpRuntime {
       nativeSessionId ??= prepared?.sessionId ?? null;
       Object.assign(metadata, prepared?.metadata);
     }
-    let response: Pick<NewSessionResponse, "modes" | "configOptions">;
+    let response: Pick<NewSessionResponse, "modes" | "configOptions"> | null = null;
     if (nativeSessionId) {
       // ACP agents replay the loaded session's updates before session/load resolves,
       // so the native id must be registered first for them to pass the session filter.
       this.nativeSessionId = nativeSessionId;
       this.replayWindow = input.history === "replay" ? "replay" : "skip";
-      response = await this.call(
-        this.connection.loadSession({
-          sessionId: nativeSessionId,
-          cwd: input.config.cwd,
-          mcpServers,
-          _meta: metadata,
-        }),
-      );
-      await this.drainNotifications();
-      if (!this.options.options.acpOptions?.loadReplayQuietPeriodMs) this.replayWindow = null;
-    } else {
+      try {
+        response = await this.call(
+          this.connection.loadSession({
+            sessionId: nativeSessionId,
+            cwd: input.config.cwd,
+            mcpServers,
+            _meta: metadata,
+          }),
+        );
+        await this.drainNotifications();
+        if (!this.options.options.acpOptions?.loadReplayQuietPeriodMs) this.replayWindow = null;
+      } catch (error) {
+        // Antigravity 1.5.20 rejects a session it no longer knows, or calls foreign, with
+        // -32002 up front; that conversation is gone, so the agent continues in a new session.
+        if (!isResourceNotFound(error)) throw error;
+        this.nativeSessionId = "";
+        this.replayWindow = null;
+      }
+    }
+    if (!response) {
       const newSession = await this.call(
         this.connection.newSession({
           cwd: input.config.cwd,
