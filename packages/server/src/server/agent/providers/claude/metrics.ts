@@ -1,7 +1,13 @@
 import type { SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentMetric } from "../../agent-sdk-types.js";
 import { formatMetricDuration } from "../metrics.js";
-import { cacheMetric, costMetric, type MeasuredTokens, tokensMetric } from "../turn-metrics.js";
+import {
+  cacheMetric,
+  costMetric,
+  type MeasuredTokens,
+  speedMetric,
+  tokensMetric,
+} from "../turn-metrics.js";
 
 /**
  * Turn and session metrics from Claude Code's result message, which ends every turn.
@@ -72,10 +78,14 @@ export class ClaudeResultMeter {
       total !== null && previous !== null && total >= previous ? total - previous : null;
     const tokens = turnTokens(result);
     const steps = amount(result.num_turns);
+    const outputTokens = amount(result.usage?.output_tokens);
+    const apiMs = amount(result.duration_api_ms);
     const turn = [
       ...(model ? [{ label: "Model", value: model }] : []),
+      // Claude Code's own API time for the turn; no number when the engine did not report one.
+      ...speedMetric(outputTokens === null ? null : { output: outputTokens }, apiMs),
       ...duration("Elapsed", amount(result.duration_ms)),
-      ...duration("Model time", amount(result.duration_api_ms)),
+      ...duration("Model time", apiMs),
       ...duration("TTFT", "ttft_ms" in result ? amount(result.ttft_ms) : null),
       ...(steps !== null && steps > 1 ? [{ label: "Steps", value: String(steps) }] : []),
       ...(tokens ? [...tokensMetric(tokens), ...cacheMetric(tokens, "Cache")] : []),

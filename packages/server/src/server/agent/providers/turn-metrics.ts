@@ -82,9 +82,13 @@ function duration(label: string, ms: number | null): AgentMetric[] {
   return metric(label, ms === null ? null : formatMetricDuration(ms));
 }
 
-function speed(tokens: MeasuredTokens | null, modelMs: number | null): string | null {
-  if (!tokens || modelMs === null || modelMs < MIN_SPEED_DURATION_MS) return null;
-  return formatMetricRate(tokens.output / (modelMs / 1000));
+/** Generation speed; nothing when either side is unreported or the time is too short to trust. */
+export function speedMetric(
+  tokens: { output: number } | null,
+  modelMs: number | null,
+): AgentMetric[] {
+  if (!tokens || modelMs === null || modelMs < MIN_SPEED_DURATION_MS) return [];
+  return metric("Speed", formatMetricRate(tokens.output / (modelMs / 1000)));
 }
 
 export function tokensMetric(tokens: { input: number; output: number }): AgentMetric[] {
@@ -136,7 +140,7 @@ export function measuredTurnMetrics(turn: MeasuredTurn): AgentMetric[] {
       : null;
   return [
     ...metric("Model", last.model),
-    ...metric("Speed", speed(tokens, modelMs)),
+    ...speedMetric(tokens, modelMs),
     ...duration("Elapsed", elapsedMs),
     ...duration("Model time", modelMs),
     ...(turn.toolMs !== null && turn.toolMs > 0 ? duration("Tool time", turn.toolMs) : []),

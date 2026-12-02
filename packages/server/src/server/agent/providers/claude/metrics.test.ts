@@ -43,6 +43,7 @@ describe("Claude result metrics", () => {
     expect(meter.observe(result(), "claude-sonnet-4-6")).toEqual({
       turn: [
         { label: "Model", value: "claude-sonnet-4-6" },
+        { label: "Speed", value: "~100 tok/s" },
         { label: "Elapsed", value: "9.0s" },
         { label: "Model time", value: "6.0s" },
         { label: "TTFT", value: "0.8s" },
@@ -82,6 +83,16 @@ describe("Claude result metrics", () => {
     expect(
       meter.observe(result({ subtype: "error_during_execution", total_cost_usd: 0 }), null).session,
     ).toBeNull();
+  });
+
+  test("speed needs the engine's API time and output tokens, and is not invented without them", () => {
+    const meter = new ClaudeResultMeter();
+    const speed = (fields: Record<string, unknown>) =>
+      meter.observe(result(fields), null).turn.find((metric) => metric.label === "Speed")?.value;
+    expect(speed({})).toBe("~100 tok/s");
+    expect(speed({ duration_api_ms: undefined })).toBeUndefined();
+    expect(speed({ duration_api_ms: 50 })).toBeUndefined();
+    expect(speed({ usage: { input_tokens: 1_000 } })).toBeUndefined();
   });
 
   test("missing or malformed values hide only their metrics", () => {
@@ -148,6 +159,7 @@ test("completed Claude turns carry their metrics and update the session's", asyn
     const completed = second.find((event) => event.type === "turn_completed");
     expect(completed?.type === "turn_completed" ? completed.metrics : undefined).toEqual([
       { label: "Model", value: "claude-sonnet-4-6" },
+      { label: "Speed", value: "~100 tok/s" },
       { label: "Elapsed", value: "9.0s" },
       { label: "Model time", value: "6.0s" },
       { label: "TTFT", value: "0.8s" },
