@@ -80,6 +80,13 @@ It compares each entry with the pull request's real state and any tracked upstre
 - **Why:** Treating `BB_THREAD_STORAGE`/`PASEO_THREAD_STORAGE` as process env forced every genui OpenCode chat onto its own `opencode serve` (~150 MB RAM and ~5 s cold open), and resumed chats were unloaded on the first idle sweep because viewing them did not count as activity.
 - **Notes:** Keeps `BB_THREAD_STORAGE`/`PASEO_THREAD_STORAGE` in `V2_SESSION_ENV_KEYS` (applied per session) and tracks `markRuntimeAccessed` separately from `updatedAt` in `agent-manager.ts`.
 
+### Retire replaced OpenCode v2 clients on config reload
+
+- **Status:** fork-only
+- **Commits:** `83d46c207`
+- **Why:** Reloading `config.json` after an OpenCode provider change (such as `venice-models-sync` updating `hiddenModels`) replaced `OpenCodeRuntimeClient` without retiring the old `V2Runtime`, leaking one idle `opencode serve` (~210–315 MB RSS) per reload until daemon restart.
+- **Notes:** Adds `AgentClient.retire?()` called from `ProviderSnapshotManager.installGeneration` for replaced clients. `V2Runtime.retire()` stops idle generations immediately and lets active sessions finish before stopping on last release. Candidate for an upstream PR.
+
 ### The OpenCode diagnostic no longer starts OpenCode's background service
 
 - **Status:** fork-only
