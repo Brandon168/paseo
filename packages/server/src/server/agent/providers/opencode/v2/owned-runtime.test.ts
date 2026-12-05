@@ -75,3 +75,71 @@ test("reports a bridge port change that has not been applied", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("retire stops an idle helper immediately and drains an active helper on last release", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "paseo-owned-opencode-retire-"));
+  const script = path.join(root, "server.cjs");
+  await writeFile(
+    script,
+    `
+    const http = require('node:http');
+    const server = http.createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ version: '2.0.10', pid: process.pid, urls: [], paths: { tmp: '/tmp' } }));
+    });
+    server.listen(0, '127.0.0.1', () => console.log('server listening on http://127.0.0.1:' + server.address().port));
+  `,
+  );
+  const isAlive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Case 1: idle helper stops immediately on retire().
+  const idleRuntime = new V2Runtime({
+    logger: createTestLogger(),
+    selection: { kind: "owned" },
+    settings: {
+      command: { mode: "replace", argv: [process.execPath, script] },
+      env: { XDG_CONFIG_HOME: path.join(root, "config-idle"), OPENCODE_CONFIG_CONTENT: "{}" },
+    },
+  });
+  try {
+    const conn = await idleRuntime.acquire();
+    const pid = (await conn.client.server.info()).pid;
+    await conn.release();
+    expect(isAlive(pid)).toBe(true);
+    await idleRuntime.retire();
+    expect(isAlive(pid)).toBe(false);
+  } finally {
+    await idleRuntime.shutdown();
+  }
+
+  // Case 2: active helper stays alive across retire() and stops when the last lease releases.
+  const activeRuntime = new V2Runtime({
+    logger: createTestLogger(),
+    selection: { kind: "owned" },
+    settings: {
+      command: { mode: "replace", argv: [process.execPath, script] },
+      env: { XDG_CONFIG_HOME: path.join(root, "config-active"), OPENCODE_CONFIG_CONTENT: "{}" },
+    },
+  });
+  try {
+    const first = await activeRuntime.acquire();
+    const second = await activeRuntime.acquire();
+    const pid = (await first.client.server.info()).pid;
+    await activeRuntime.retire();
+    expect(isAlive(pid)).toBe(true);
+    await first.release();
+    expect(isAlive(pid)).toBe(true);
+    await second.release();
+    expect(isAlive(pid)).toBe(false);
+  } finally {
+    await activeRuntime.shutdown();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 20_000);

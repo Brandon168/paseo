@@ -524,6 +524,13 @@ export function wrapSessionProvider(provider: AgentProvider, inner: AgentSession
   } satisfies ForwardedAgentSession;
 }
 
+function bindOptionalLifecycle(inner: AgentClient): Pick<AgentClient, "retire" | "shutdown"> {
+  return {
+    retire: inner.retire?.bind(inner),
+    shutdown: inner.shutdown?.bind(inner),
+  };
+}
+
 function wrapClientProvider(
   provider: AgentProvider,
   inner: AgentClient,
@@ -551,7 +558,7 @@ function wrapClientProvider(
     get capabilities() {
       return inner.capabilities;
     },
-    shutdown: inner.shutdown?.bind(inner),
+    ...bindOptionalLifecycle(inner),
     createSession: async (config, launchContext, options) =>
       wrapSessionProvider(
         provider,

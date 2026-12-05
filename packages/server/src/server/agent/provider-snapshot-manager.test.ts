@@ -1846,6 +1846,38 @@ describe("ProviderSnapshotManager applyMutableProviderConfig", () => {
     }
   });
 
+  test("retires replaced provider clients only when a config change commits", () => {
+    const config = {
+      ...PUBLICATION_PROVIDERS,
+      opencode: { enabled: true, hiddenModels: ["venice/a"] },
+    };
+    const manager = new ProviderSnapshotManager({
+      logger: createTestLogger(),
+      providerOverrides: config,
+    });
+    try {
+      const before = manager.getAgentManagerProviderState().clients.opencode!;
+      const retireSpy = vi.spyOn(before, "retire").mockResolvedValue(undefined);
+
+      // Unchanged config keeps the client without retiring it.
+      manager.applyMutableProviderConfig(config, { replace: true });
+      expect(retireSpy).not.toHaveBeenCalled();
+
+      // Preparing a config change does not retire the current client until commit().
+      const prepared = manager.prepareMutableProviderConfig(
+        { ...config, opencode: { enabled: true, hiddenModels: ["venice/a", "venice/b"] } },
+        { replace: true },
+      );
+      expect(retireSpy).not.toHaveBeenCalled();
+
+      prepared.commit();
+      expect(retireSpy).toHaveBeenCalledTimes(1);
+      expect(manager.getAgentManagerProviderState().clients.opencode).not.toBe(before);
+    } finally {
+      manager.destroy();
+    }
+  });
+
   test("preparation leaves installed reads untouched and commit installs all target memberships before notification", () => {
     const manager = new ProviderSnapshotManager({
       logger: createTestLogger(),

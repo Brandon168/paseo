@@ -68,6 +68,7 @@ export class V2Runtime {
   private generations = new Set<Generation>();
   private starts = new Set<Promise<Generation>>();
   private closed = false;
+  private retired = false;
   private readonly selection: Promise<OpenCodeServiceSelection>;
 
   constructor(private readonly options: V2RuntimeOptions) {
@@ -89,17 +90,7 @@ export class V2Runtime {
     input.signal?.throwIfAborted();
     this.assertBridgePort();
     const selection = await raceProviderRefreshAbort(input.signal, this.selection);
-    let pending: Promise<Generation>;
-    if (selection.kind !== "owned") {
-      this.assertSharedConfiguration(input, selection);
-      this.current ??= this.startTracked();
-      pending = this.current;
-    } else if (input.env || input.dedicated) {
-      pending = this.startTracked(input.env);
-    } else {
-      if (!this.current) this.current = this.startTracked();
-      pending = this.current;
-    }
+    const pending = this.selectPending(input, selection);
     let generation: Generation;
     try {
       generation = await raceProviderRefreshAbort(input.signal, pending);
@@ -133,6 +124,23 @@ export class V2Runtime {
       throw new Error("OpenCode runtime is closed");
     }
     return connection;
+  }
+
+  private selectPending(
+    input: V2RuntimeAcquireOptions,
+    selection: OpenCodeServiceSelection,
+  ): Promise<Generation> {
+    if (selection.kind !== "owned") {
+      this.assertSharedConfiguration(input, selection);
+      if (this.retired) return this.startTracked();
+      this.current ??= this.startTracked();
+      return this.current;
+    }
+    if (input.env || input.dedicated || this.retired) {
+      return this.startTracked(input.env);
+    }
+    this.current ??= this.startTracked();
+    return this.current;
   }
 
   private assertBridgePort(): void {
@@ -191,6 +199,21 @@ export class V2Runtime {
       refreshLocation: generation.refreshLocation,
       exited: generation.exited,
     };
+  }
+
+  async retire(): Promise<void> {
+    this.retired = true;
+    this.current = null;
+    const idle = [...this.generations].filter((generation) => generation.users === 0);
+    for (const generation of idle) this.generations.delete(generation);
+    await Promise.all(idle.map((generation) => generation.stop()));
+    await Promise.allSettled(
+      [...this.starts].map(async (pending) => {
+        const generation = await pending;
+        if (generation.users !== 0 || !this.generations.delete(generation)) return;
+        await generation.stop();
+      }),
+    );
   }
 
   async shutdown(): Promise<void> {

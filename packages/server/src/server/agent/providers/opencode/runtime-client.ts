@@ -212,6 +212,10 @@ export class OpenCodeRuntimeClient implements AgentClient {
     const client = await this.client();
     if (client instanceof OpenCodeAgentClient) await client.unarchiveNativeSession(handle);
   }
+  async retire() {
+    const selected = await this.selected?.catch(() => null);
+    if (selected && !(selected instanceof OpenCodeAgentClient)) await selected.retire();
+  }
   async shutdown() {
     const selected = await this.selected?.catch(() => null);
     if (this.legacySelected) await this.legacy.shutdown();

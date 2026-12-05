@@ -805,12 +805,27 @@ export class ProviderSnapshotManager {
     clients: Record<AgentProvider, AgentClient>,
     changed: ReadonlySet<AgentProvider>,
   ): void {
+    const nextClients = new Set(Object.values(clients));
+    const replacedClients: AgentClient[] = [];
     for (const provider of changed) {
       this.generation.providerStates.get(provider)?.discoveryLimit.clearQueue();
       this.usageActivityCache.delete(provider);
+      const previous = this.providerClients[provider];
+      if (previous && !nextClients.has(previous)) {
+        replacedClients.push(previous);
+      }
     }
     this.generation = generation;
     this.providerClients = clients;
+    for (const client of replacedClients) {
+      if (!client.retire) continue;
+      void client.retire().catch((error) => {
+        this.logger.warn(
+          { err: error, provider: client.provider },
+          "Retired provider client cleanup failed",
+        );
+      });
+    }
     this.warnUnknownProviderOverrides();
     for (const [key, catalogs] of this.catalogs) {
       for (const provider of changed) catalogs.delete(provider);

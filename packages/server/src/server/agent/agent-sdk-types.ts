@@ -975,6 +975,13 @@ export interface AgentClient {
    */
   unarchiveNativeSession?(handle: AgentPersistenceHandle): Promise<void>;
   /**
+   * Gracefully retire this client after a config reload replaces it.
+   * Idle background resources (such as an idle OpenCode helper server) stop
+   * immediately; active sessions keep running and release their resources when
+   * they finish. Must be idempotent.
+   */
+  retire?(): Promise<void>;
+  /**
    * Release any provider-owned resources held by this client (background
    * processes, sockets, cached subprocesses, etc.). Called when the daemon
    * shuts down. Must be idempotent.
